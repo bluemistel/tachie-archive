@@ -192,6 +192,14 @@ td.ops .listsel { margin-top: 6px; width: 100%; }
 .badge { font-size: 11px; padding: 1px 7px; border-radius: 5px; font-weight: 600; white-space: nowrap; }
 .badge.adult { background: var(--warn-soft); color: var(--warn); }
 .badge.nourl { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+/* 再確認（fetch.py refresh）で分かった移行の状況 */
+.badge.ls-moved { background: var(--free-soft); color: var(--free); }
+.badge.ls-added { background: var(--accent-soft); color: var(--accent); }
+.badge.ls-removed { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.badge.ls-deleted { background: var(--warn-soft); color: var(--warn); }
+.newlinks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+.newlinks .lbl { font-weight: 600; }
+.newlinks.moved .lbl { color: var(--free); }
 .body { padding: 10px 12px 12px; display: grid; gap: 8px; min-width: 0; }
 .titlerow { display: flex; gap: 8px; align-items: flex-start; }
 .title { margin: 0; flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
@@ -240,6 +248,8 @@ td.t a.ttl { color: var(--text); font-weight: 600; text-decoration: none; }
 td.t a.ttl:hover { color: var(--accent); text-decoration: underline; }
 td.u { min-width: 200px; }
 td.u a { display: block; color: var(--up); font-weight: 600; word-break: break-all; }
+td.u .newlinks { margin-top: 6px; }
+td.u .newlinks a.clink { display: inline-flex; color: var(--accent); word-break: normal; }
 td.ops { min-width: 84px; }
 .tablewrap td.ops:has(.listsel) { min-width: 150px; }
 td.ops .fav { display: block; margin: 0 auto 6px; }
@@ -372,6 +382,15 @@ footer p { margin: 4px 0; }
           <option value="1">あり</option>
           <option value="0">抽出できず</option>
         </select>
+        <label for="moved">移行の状況</label>
+        <select id="moved">
+          <option value="">すべて</option>
+          <option value="moved">移行済み（リンクを差し替え）</option>
+          <option value="added">配布先を追記</option>
+          <option value="removed">リンクを削除</option>
+          <option value="deleted">作品が削除された</option>
+          <option value="same">変化なし</option>
+        </select>
         <label class="chk"><input type="checkbox" id="adult"> 成人向けも表示</label>
       </div>
       <div class="active-filters" id="active"></div>
@@ -493,7 +512,7 @@ const OTHER = "その他";
 const FREE_TAG = /フリー立ち絵リンク$/;
 const URL_RE = /https?:\/\/[^\s<>"']+/g;
 const DEFAULTS = {
-  mode: "all", q: "", sw: "", free: "", year: "", url: "", adult: false, user: "", tags: [],
+  mode: "all", q: "", sw: "", free: "", year: "", url: "", moved: "", adult: false, user: "", tags: [],
   undone: false, sort: "new", view: "card", per: PER_DEFAULT, page: 1, list: "", dl: false,
 };
 
@@ -536,6 +555,9 @@ function prepare(it) {
   it._free = it.tags.some((t) => FREE_TAG.test(t));
   it._year = (it.created || "").slice(0, 4);
   it._adult = (it.adult_level || 0) > 0;
+  it.new_urls = it.new_urls || [];
+  // 再確認していない作品は「変化なし」と区別できないが、全件を確認してから公開する前提でまとめて扱う
+  it._ls = it.link_state || (it.new_urls.length ? "added" : "same");
   return it;
 }
 
@@ -704,9 +726,9 @@ function dlRow(it, n) {
     <td class="chk"><input type="checkbox" data-dl-done="${esc(it.id)}"${fav.done ? " checked" : ""} aria-label="確認済み"></td>
     <td><a href="${esc(it.url)}" target="_blank" rel="noopener">${thumbImg(it, "mini")}</a></td>
     <td class="t"><a class="ttl" href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title || it.id)}</a>
-      <div class="meta">${esc(it.user_name || "")}${creatorLinks(it.user_id)}<span>${fmtDate(it.created)}</span>${it._adult ? `<span class="badge adult">成人向け</span>` : ""}</div>
+      <div class="meta">${esc(it.user_name || "")}${creatorLinks(it.user_id)}<span>${fmtDate(it.created)}</span>${it._adult ? `<span class="badge adult">成人向け</span>` : ""}${lsBadge(it)}</div>
       ${descBlock(it)}</td>
-    <td><div class="dl-links">${links}</div></td>
+    <td><div class="dl-links">${links}</div>${newLinks(it)}</td>
     <td>${hints || `<span class="hint dl-nohint">—</span>`}</td>
   </tr>`;
 }
@@ -942,6 +964,7 @@ function readURL() {
     free: p.get("free") || "",
     year: p.get("year") || "",
     url: p.get("url") || "",
+    moved: p.get("moved") || "",
     adult: p.get("adult") === "1",
     user: p.get("user") || "",
     tags: p.getAll("tag"),
@@ -972,7 +995,7 @@ function writeURL() {
   const p = new URLSearchParams();
   if (state.mode === "fav") p.set("fav", "1");
   if (state.mode === "list") p.set("list", state.list);
-  for (const k of ["q", "sw", "free", "year", "url", "user"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["q", "sw", "free", "year", "url", "moved", "user"]) if (state[k]) p.set(k, state[k]);
   if (state.adult) p.set("adult", "1");
   for (const t of state.tags) p.append("tag", t);
   if (inFavView() && state.undone) p.set("undone", "1");
@@ -992,7 +1015,7 @@ function syncControls() {
   const list = currentList();
   if (!fav && state.sort === "fav") state.sort = "new";
   $("q").value = state.q;
-  for (const k of ["sw", "free", "year", "url", "sort", "per"]) $(k).value = state[k];
+  for (const k of ["sw", "free", "year", "url", "moved", "sort", "per"]) $(k).value = state[k];
   $("adult").checked = state.adult;
   $("undone").checked = state.undone;
   const favSort = $("sort").querySelector('[value="fav"]');
@@ -1046,6 +1069,7 @@ function filtered() {
     if (state.free && it._free !== (state.free === "1")) return false;
     if (state.year && it._year !== state.year) return false;
     if (state.url && (it.uploader_urls.length > 0) !== (state.url === "1")) return false;
+    if (state.moved && it._ls !== state.moved) return false;
     if (state.user && it.user_id !== state.user) return false;
     for (const t of state.tags) if (!it.tags.includes(t)) return false;
     for (const w of inc) if (!it._hay.includes(w)) return false;
@@ -1112,6 +1136,26 @@ function favTools(it) {
   return `<div class="favtools">${doneBox(it)}${listSelect(it)}</div>`;
 }
 
+// 作品ごとの移行の状況。取得後に作者が概要文を書き換えたかどうか（fetch.py refresh で確認）
+const LS_BADGES = {
+  moved: ["移行済み", "uploader.jp のリンクを別の配布先に差し替えています"],
+  added: ["配布先を追記", "uploader.jp のリンクはそのままで、別の配布先が書き足されています"],
+  removed: ["リンク削除", "uploader.jp のリンクが概要文から消え、新しい配布先の記載はありません"],
+  deleted: ["作品削除", "ニコニコ静画から作品が削除されています"],
+};
+
+function lsBadge(it) {
+  const b = LS_BADGES[it._ls];
+  return b ? `<span class="badge ls-${it._ls}" title="${esc(b[1])}">${b[0]}</span>` : "";
+}
+
+function newLinks(it) {
+  if (!it.new_urls.length) return "";
+  const label = it._ls === "moved" ? "移行先" : "追記された配布先";
+  const chips = it.new_urls.map((u) => `<a class="clink" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">${EXT_ICON}${esc(destLabel(u))}</a>`).join("");
+  return `<div class="newlinks ${it._ls}"><span class="lbl">${label}</span>${chips}</div>`;
+}
+
 // 投稿者の移行先。手元のメモ（tachie.py links）から作った links.json があるときだけ出す
 const EXT_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4M13 3 7 9M11 9.5V13H3V5h3.5"/></svg>`;
 const DEST_LABELS = [[/(^|\.)booth\.pm$/, "BOOTH"], [/(^|\.)fanbox\.cc$/, "FANBOX"], [/(^|\.)xfolio\.jp$/, "Xfolio"],
@@ -1139,13 +1183,18 @@ function userButton(it) {
 
 // 概要文の中身は開いたときに作る（toggle イベントで埋める）
 function descBlock(it) {
-  return it.description ? `<details class="desc" data-desc="${esc(it.id)}"><summary>概要文</summary><div class="text"></div></details>` : "";
+  const orig = it.description
+    ? `<details class="desc" data-desc="${esc(it.id)}"><summary>${it.current_description != null ? "概要文（取得時）" : "概要文"}</summary><div class="text"></div></details>` : "";
+  const cur = it.current_description != null
+    ? `<details class="desc" data-desc="${esc(it.id)}" data-cur><summary>今の概要文</summary><div class="text"></div></details>` : "";
+  return orig + cur;
 }
 
 function cardHTML(it) {
   const badges = [
     it._adult && `<span class="badge adult">成人向け</span>`,
     !it.uploader_urls.length && `<span class="badge nourl">URL抽出なし</span>`,
+    lsBadge(it),
   ].filter(Boolean).join("");
   const ups = it.uploader_urls.map((u) =>
     `<a class="uplink" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(u))}</a>`).join("");
@@ -1166,6 +1215,7 @@ function cardHTML(it) {
       </div>
       ${favTools(it)}
       ${ups ? `<div class="uploads">${ups}</div>` : ""}
+      ${newLinks(it)}
       ${it.tags.length ? `<div class="tags">${it.tags.map((t) => tagButton(t)).join("")}</div>` : ""}
       ${descBlock(it)}
     </div>
@@ -1177,11 +1227,11 @@ function tableHTML(list) {
     <td class="ops">${favButton(it)}${doneBox(it)}${listSelect(it)}</td>
     <td><a href="${esc(it.url)}" target="_blank" rel="noopener">${thumbImg(it, "mini")}</a></td>
     <td class="t"><a class="ttl" href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title || it.id)}</a>
-      ${it._adult ? ` <span class="badge adult">成人向け</span>` : ""}
+      ${it._adult ? ` <span class="badge adult">成人向け</span>` : ""}${lsBadge(it) ? ` ${lsBadge(it)}` : ""}
       ${descBlock(it)}</td>
     <td class="who">${userButton(it) || "—"}${creatorLinks(it.user_id)}</td>
     <td class="date">${fmtDate(it.created)}</td>
-    <td class="u">${it.uploader_urls.length ? it.uploader_urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(u))}</a>`).join("") : `<span class="badge nourl">URL抽出なし</span>`}</td>
+    <td class="u">${it.uploader_urls.length ? it.uploader_urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(u))}</a>`).join("") : `<span class="badge nourl">URL抽出なし</span>`}${newLinks(it)}</td>
     <td class="num">${fmtNum(it.views)}</td>
     <td class="num">${fmtNum(it.clips)}</td>
   </tr>`).join("");
@@ -1218,7 +1268,7 @@ function renderActive() {
     pills.push(`<button type="button" class="pill" data-clear="user">投稿者：${esc(name)}<span aria-hidden="true">×</span></button>${creatorLinks(state.user)}`);
   }
   for (const t of state.tags) pills.push(`<button type="button" class="pill" data-clear-tag="${esc(t)}">タグ：${esc(t)}<span aria-hidden="true">×</span></button>`);
-  const dirty = pills.length || state.q || state.sw || state.free || state.year || state.url;
+  const dirty = pills.length || state.q || state.sw || state.free || state.year || state.url || state.moved;
   if (dirty) pills.push(`<button type="button" class="linkbtn" data-clear="all">条件をすべて解除</button>`);
   $("active").innerHTML = pills.join("");
 }
@@ -1269,7 +1319,7 @@ function render() {
 
   renderActive();
   // ページ送り・並び替え・表示切り替えでは件数が変わらないので、タグ一覧は作り直さない
-  const facetKey = JSON.stringify([state.mode, state.list, state.q, state.sw, state.free, state.year, state.url,
+  const facetKey = JSON.stringify([state.mode, state.list, state.q, state.sw, state.free, state.year, state.url, state.moved,
     state.adult, state.user, state.tags, state.undone, list.length]);
   if (facetKey !== lastFacetKey) {
     lastFacetKey = facetKey;
@@ -1294,7 +1344,7 @@ function bindEvents() {
     clearTimeout(timer);
     timer = setTimeout(() => update({ q: e.target.value }), 200);
   });
-  for (const k of ["sw", "free", "year", "url"]) $(k).addEventListener("change", (e) => update({ [k]: e.target.value }));
+  for (const k of ["sw", "free", "year", "url", "moved"]) $(k).addEventListener("change", (e) => update({ [k]: e.target.value }));
   $("sort").addEventListener("change", (e) => update({ sort: e.target.value }));
   $("per").addEventListener("change", (e) => {
     const per = parsePer(e.target.value) || PER_DEFAULT;
@@ -1307,7 +1357,8 @@ function bindEvents() {
     const d = e.target;
     if (!d.open || !d.matches?.("details[data-desc]")) return;
     const box = d.querySelector(".text");
-    if (!box.childNodes.length) box.innerHTML = linkify(byId.get(d.dataset.desc)?.description || "");
+    const it = byId.get(d.dataset.desc);
+    if (!box.childNodes.length) box.innerHTML = linkify((d.hasAttribute("data-cur") ? it?.current_description : it?.description) || "");
   }, true);
   $("adult").addEventListener("change", (e) => update({ adult: e.target.checked }));
   $("undone").addEventListener("change", (e) => update({ undone: e.target.checked }));
@@ -1518,6 +1569,7 @@ function renderStats(data) {
     `総件数 <b>${items.length.toLocaleString("ja-JP")}</b> 件`,
     fetched && `データ取得日 <b>${fmt(fetched)}</b>`,
     noUrl && `うち URL 抽出できず <b>${noUrl.toLocaleString("ja-JP")}</b> 件`,
+    data.checked_until && `移行済み <b>${items.filter((it) => it._ls === "moved").length.toLocaleString("ja-JP")}</b> 件（${fmt(new Date(data.checked_until))} 確認）`,
   ].filter(Boolean).map((s) => `<span>${s}</span>`).join("");
 }
 
