@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>立ち絵配布アーカイブ索引</title>
-<meta name="description" content="uploader.jp（getuploader.com）終了に備えた、ニコニコ静画の立ち絵・素材配布作品の索引">
+<meta name="description" content="uploader.jp（getuploader.com）の2026年12月23日終了に備えた、ニコニコ静画の立ち絵・素材配布作品の索引">
 <style>
 :root {
   --bg: #f6f5f2;
@@ -64,6 +64,16 @@ button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wrap { max-width: 1400px; margin: 0 auto; padding: 0 16px; }
 [hidden] { display: none !important; }
+
+/* uploader.jp 終了告知 */
+.shutdown {
+  background: var(--warn-soft); color: var(--warn); border-bottom: 2px solid var(--warn);
+  font-size: 15px; line-height: 1.5;
+}
+.shutdown .wrap { padding-top: 12px; padding-bottom: 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.shutdown strong { font-size: 18px; letter-spacing: .02em; }
+.shutdown .days { font-weight: 700; font-variant-numeric: tabular-nums; }
+.shutdown .sub { font-size: 13px; color: var(--text); }
 
 /* header */
 header { background: var(--surface); border-bottom: 1px solid var(--border); }
@@ -348,10 +358,17 @@ footer p { margin: 4px 0; }
 </style>
 </head>
 <body>
+<div class="shutdown" role="alert">
+  <div class="wrap">
+    <strong>⚠ uploader.jp は 2026年12月23日 にサービス終了します</strong>
+    <span class="days" id="shutdownDays"></span>
+    <span class="sub">終了後はアップローダのリンクからダウンロードできなくなります。必要な素材は作者の配布条件を確認のうえ、早めに入手してください。</span>
+  </div>
+</div>
 <header>
   <div class="wrap">
     <h1>立ち絵配布アーカイブ索引</h1>
-    <p class="lead">uploader.jp（getuploader.com）は2026年11月25日に終了予定です。ニコニコ静画で配布されている立ち絵・素材のうち、uploader.jp のリンクを含む作品の一覧です。</p>
+    <p class="lead">uploader.jp（getuploader.com）は<strong>2026年12月23日</strong>に終了します。ニコニコ静画で配布されている立ち絵・素材のうち、uploader.jp のリンクを含む作品の一覧です。</p>
     <div class="stats" id="stats">読み込み中…</div>
     <div class="notice"><strong>このページは索引のみです。</strong>素材ファイルの保存・再配布はしていません。リンク先がまだ生きているかは確認していないので、各自で元作品とアップローダのリンクを開いて確認してください。掲載の取り下げは作者からの依頼で対応します。</div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="表示する一覧"></nav>
@@ -1603,6 +1620,16 @@ async function main() {
   setTimeout(indexInBackground, 0);
 }
 main();
+</script>
+<script>
+// 終了日までの残り日数（日本時間）
+(() => {
+  const el = document.getElementById("shutdownDays");
+  const end = Date.parse("2026-12-23T00:00:00+09:00");
+  const today = Date.parse(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) + "T00:00:00+09:00");
+  const d = Math.round((end - today) / 86400e3);
+  el.textContent = d > 0 ? `あと ${d} 日` : d === 0 ? "本日終了" : "終了しました";
+})();
 </script>
 </body>
 </html>
